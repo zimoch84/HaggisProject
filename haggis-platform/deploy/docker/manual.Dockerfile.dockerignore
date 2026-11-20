@@ -1,0 +1,8 @@
+**
+!backend/
+!backend/src/
+!backend/src/**
+**/bin/
+**/obj/
+**/logs/
+**/*.log

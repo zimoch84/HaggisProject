@@ -35,6 +35,23 @@ app.UseWebSockets(new WebSocketOptions
 
 app.MapGet("/", () => "Haggis.Infrastructure is running.");
 
+app.Map("/ws/version", async (HttpContext context) =>
+{
+    if (!context.WebSockets.IsWebSocketRequest)
+    {
+        context.Response.StatusCode = StatusCodes.Status400BadRequest;
+        return;
+    }
+
+    using var socket = await context.WebSockets.AcceptWebSocketAsync();
+    var version = typeof(Program).Assembly
+        .GetCustomAttributes(typeof(System.Reflection.AssemblyInformationalVersionAttribute), false)
+        .Cast<System.Reflection.AssemblyInformationalVersionAttribute>().Single().InformationalVersion;
+    var bytes = System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(new { version });
+    await socket.SendAsync(bytes, WebSocketMessageType.Text, true, context.RequestAborted);
+    await socket.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, "Version sent", context.RequestAborted);
+});
+
 app.Map("/ws/global/chat", (HttpContext context, ChatWebSocketHandler handler) =>
     handler.HandleGlobalChatAsync(context));
 

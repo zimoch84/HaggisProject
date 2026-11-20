@@ -1,4 +1,10 @@
+import 'dart:async';
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
+import 'package:web_socket_channel/web_socket_channel.dart';
+
+import '../utils/ws_uri.dart';
 
 import '../controllers/app_flow_controller.dart';
 import '../models/lobby_models.dart';
@@ -27,7 +33,11 @@ class HaggisFlutterApp extends StatelessWidget {
         return Stack(
           children: [
             ?child,
-            const Positioned(right: 8, bottom: 8, child: _AppBuildBadge()),
+            Positioned(
+              right: 8,
+              bottom: 8,
+              child: _AppVersionBadges(appSettings: appSettings),
+            ),
           ],
         );
       },
@@ -44,8 +54,87 @@ class HaggisFlutterApp extends StatelessWidget {
   }
 }
 
+class _AppVersionBadges extends StatefulWidget {
+  const _AppVersionBadges({required this.appSettings});
+
+  final AppSettings appSettings;
+
+  @override
+  State<_AppVersionBadges> createState() => _AppVersionBadgesState();
+}
+
+class _AppVersionBadgesState extends State<_AppVersionBadges> {
+  String _backendLabel = 'backend-loading';
+  Timer? _timer;
+  WebSocketChannel? _channel;
+  bool _loading = false;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_refreshVersion());
+    _timer = Timer.periodic(const Duration(minutes: 1), (_) {
+      unawaited(_refreshVersion());
+    });
+  }
+
+  Future<void> _refreshVersion() async {
+    if (_loading) return;
+    _loading = true;
+    var label = 'backend-unavailable';
+    try {
+      for (final baseUrl in widget.appSettings.resolveCandidateServerBaseUrls()) {
+        if (!mounted) break;
+        WebSocketChannel? channel;
+        try {
+          channel = WebSocketChannel.connect(buildWsUri(baseUrl, '/ws/version'));
+          _channel = channel;
+          await channel.ready.timeout(const Duration(seconds: 5));
+          final message = await channel.stream.first.timeout(const Duration(seconds: 5));
+          final data = jsonDecode(message as String) as Map<String, dynamic>;
+          final version = data['version'];
+          if (version is String && RegExp(r'^backend-\d{8}-\d{3,}$').hasMatch(version)) {
+            label = version;
+            break;
+          }
+        } catch (_) {
+          // Version lookup must never prevent local play or navigation.
+        } finally {
+          unawaited(channel?.sink.close());
+          _channel = null;
+        }
+      }
+      if (mounted) setState(() => _backendLabel = label);
+    } finally {
+      _loading = false;
+    }
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    unawaited(_channel?.sink.close());
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.end,
+      children: [
+        _AppBuildBadge(label: _backendLabel),
+        const SizedBox(height: 4),
+        _AppBuildBadge(label: AppBuildInfo.displayLabel),
+      ],
+    );
+  }
+}
+
 class _AppBuildBadge extends StatelessWidget {
-  const _AppBuildBadge();
+  const _AppBuildBadge({required this.label});
+
+  final String label;
 
   @override
   Widget build(BuildContext context) {
@@ -59,7 +148,7 @@ class _AppBuildBadge extends StatelessWidget {
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
           child: Text(
-            AppBuildInfo.displayLabel,
+            label,
             style: const TextStyle(
               color: Colors.white70,
               fontSize: 10,

@@ -1,7 +1,6 @@
 {
-  "serverBaseUrl": "http://localhost:6666",
+  "serverBaseUrl": "http://57.129.191.222:8080",
   "androidServerBaseUrls": [
-    "http://192.168.0.17:6666",
-    "http://10.0.2.2:6666"
+    "http://57.129.191.222:8080"
   ]
 }

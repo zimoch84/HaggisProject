@@ -78,7 +78,7 @@ Widget buildGamePageView({
                         GameActionButton(
                           label: viewModel.isGameInitialized
                               ? 'Pass'
-                              : 'StartGame',
+                              : controller.startGameLabel,
                           icon: viewModel.isGameInitialized
                               ? Icons.front_hand_outlined
                               : Icons.rocket_launch_outlined,
@@ -87,8 +87,7 @@ Widget buildGamePageView({
                                         controller.canPass
                                     ? controller.pass
                                     : null)
-                              : (controller.room.players.length >= 2 &&
-                                        controller.room.players.length <= 3
+                              : (viewModel.canStartGame
                                     ? controller.startGame
                                     : null),
                         ),

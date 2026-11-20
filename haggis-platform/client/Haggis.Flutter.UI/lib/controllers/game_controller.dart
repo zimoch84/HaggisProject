@@ -65,11 +65,20 @@ class GameController extends ChangeNotifier {
   Map<String, String> get wildAssignments =>
       Map<String, String>.unmodifiable(_wildAssignments);
 
+  bool get isRoomHost =>
+      room.players.isNotEmpty &&
+      room.players.first.toLowerCase() == playerId.trim().toLowerCase();
+
+  String get startGameLabel => !isRoomHost
+      ? 'Waiting for host'
+      : room.players.length < 2
+      ? 'Waiting for players'
+      : 'StartGame';
+
   bool get canStartGame =>
       (singlePlayer ||
           (room.players.length >= 2 && room.players.length <= 3)) &&
-      room.players.isNotEmpty &&
-      room.players.first == playerId &&
+      isRoomHost &&
       !isGameInitialized;
 
   bool get isCurrentPlayersTurn => _snapshot?.currentPlayerId == playerId;
