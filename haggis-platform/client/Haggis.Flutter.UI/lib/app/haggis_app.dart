@@ -12,6 +12,7 @@ import '../models/single_player_models.dart';
 import '../view_models/app_flow_view_model.dart';
 import '../view_models/connect_view_model.dart';
 import '../pages/game_page.dart';
+import '../pages/intro/wintergames_intro.dart';
 import '../pages/haggis_name_menu_page.dart';
 import '../pages/lobby_page.dart';
 import '../pages/single_player_setup_page.dart';
@@ -19,10 +20,19 @@ import 'app_build_info.dart';
 import 'app_settings.dart';
 import 'player_preferences.dart';
 
-class HaggisFlutterApp extends StatelessWidget {
+class HaggisFlutterApp extends StatefulWidget {
   const HaggisFlutterApp({super.key, required this.appSettings});
 
   final AppSettings appSettings;
+
+  @override
+  State<HaggisFlutterApp> createState() => _HaggisFlutterAppState();
+}
+
+class _HaggisFlutterAppState extends State<HaggisFlutterApp> {
+  bool _introFinished = false;
+
+  AppSettings get appSettings => widget.appSettings;
 
   @override
   Widget build(BuildContext context) {
@@ -33,11 +43,12 @@ class HaggisFlutterApp extends StatelessWidget {
         return Stack(
           children: [
             ?child,
-            Positioned(
-              right: 8,
-              bottom: 8,
-              child: _AppVersionBadges(appSettings: appSettings),
-            ),
+            if (_introFinished)
+              Positioned(
+                right: 8,
+                bottom: 8,
+                child: _AppVersionBadges(appSettings: appSettings),
+              ),
           ],
         );
       },
@@ -49,7 +60,22 @@ class HaggisFlutterApp extends StatelessWidget {
         scaffoldBackgroundColor: const Color(0xFFF5EFE4),
         useMaterial3: true,
       ),
-      home: HaggisHomePage(appSettings: appSettings),
+      home: Builder(
+        builder: (context) => WintergamesIntro(
+          onFinished: () {
+            setState(() => _introFinished = true);
+            Navigator.of(context).pushReplacement(
+              PageRouteBuilder<void>(
+                pageBuilder: (_, _, _) =>
+                    HaggisHomePage(appSettings: appSettings),
+                transitionDuration: const Duration(milliseconds: 450),
+                transitionsBuilder: (_, animation, _, child) =>
+                    FadeTransition(opacity: animation, child: child),
+              ),
+            );
+          },
+        ),
+      ),
     );
   }
 }
@@ -83,17 +109,23 @@ class _AppVersionBadgesState extends State<_AppVersionBadges> {
     _loading = true;
     var label = 'backend-unavailable';
     try {
-      for (final baseUrl in widget.appSettings.resolveCandidateServerBaseUrls()) {
+      for (final baseUrl
+          in widget.appSettings.resolveCandidateServerBaseUrls()) {
         if (!mounted) break;
         WebSocketChannel? channel;
         try {
-          channel = WebSocketChannel.connect(buildWsUri(baseUrl, '/ws/version'));
+          channel = WebSocketChannel.connect(
+            buildWsUri(baseUrl, '/ws/version'),
+          );
           _channel = channel;
           await channel.ready.timeout(const Duration(seconds: 5));
-          final message = await channel.stream.first.timeout(const Duration(seconds: 5));
+          final message = await channel.stream.first.timeout(
+            const Duration(seconds: 5),
+          );
           final data = jsonDecode(message as String) as Map<String, dynamic>;
           final version = data['version'];
-          if (version is String && RegExp(r'^backend-\d{8}-\d{3,}$').hasMatch(version)) {
+          if (version is String &&
+              RegExp(r'^backend-\d{8}-\d{3,}$').hasMatch(version)) {
             label = version;
             break;
           }

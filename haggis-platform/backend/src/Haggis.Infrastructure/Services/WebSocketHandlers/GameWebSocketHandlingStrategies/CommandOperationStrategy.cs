@@ -19,7 +19,8 @@ internal sealed class CommandOperationStrategy : IGameOperationStrategy<GameWebS
             Command: new GameCommand(
                 Type: commandDto.Type.Trim(),
                 PlayerId: commandDto.PlayerId.Trim(),
-                Payload: (commandDto.Payload ?? new GameWebSocketCommandPayloadDto()).ToGameCommandPayload()),
+                Payload: (commandDto.Payload ?? new GameWebSocketCommandPayloadDto()).ToGameCommandPayload(),
+                CommandId: commandDto.CommandId),
             State: operation.Payload.State);
 
         if (!_handler.IsPlayerAllowedForGame(context.GameId, commandMessage.Command.PlayerId))
@@ -48,6 +49,8 @@ internal sealed class CommandOperationStrategy : IGameOperationStrategy<GameWebS
 
         var response = outgoing with { MessageKind = "response" };
         await _handler.SendToClientAsync(context.Socket, "command", context.GameId, response, cancellationToken);
+
+        if (outgoing.IsReplay) return;
 
         var eventMessage = outgoing with { MessageKind = "event" };
         await _handler.BroadcastExceptAsync(context.GameId, context.Socket, "command", eventMessage, cancellationToken);

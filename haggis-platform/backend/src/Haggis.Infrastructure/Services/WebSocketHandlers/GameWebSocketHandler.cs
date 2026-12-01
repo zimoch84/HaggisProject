@@ -212,69 +212,50 @@ public sealed class GameWebSocketHandler
         }
     }
 
-    internal async Task BroadcastAsync(string gameId, string operation, object message, CancellationToken cancellationToken)
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<WebSocket, SemaphoreSlim> SendLocks = new();
+
+    // Independent deadline: failure/cancellation of the sender must not suppress peer updates.
+    private static async Task<bool> TrySendAsync(WebSocket socket, byte[] bytes)
     {
-        var payload = JsonSerializer.Serialize(message, SerializerOptions);
-        var bytes = Encoding.UTF8.GetBytes(payload);
-        var segment = new ArraySegment<byte>(bytes);
-        var recipientCount = 0;
-
-        foreach (var recipientSocket in ConnectionManager.GetSockets(gameId))
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        var gate = SendLocks.GetValue(socket, _ => new SemaphoreSlim(1));
+        var acquired = false;
+        try
         {
-            if (recipientSocket.State != WebSocketState.Open)
-            {
-                continue;
-            }
-
-            await recipientSocket.SendAsync(segment, WebSocketMessageType.Text, true, cancellationToken);
-            recipientCount++;
+            await gate.WaitAsync(timeout.Token);
+            acquired = true;
+            if (socket.State != WebSocketState.Open) return false;
+            await socket.SendAsync(new ArraySegment<byte>(bytes), WebSocketMessageType.Text, true, timeout.Token);
+            return true;
         }
-
-        LogOutbound("broadcast", gameId, operation, recipientCount, payload);
+        catch (Exception ex) when (ex is WebSocketException or IOException or OperationCanceledException or ObjectDisposedException)
+        {
+            try { socket.Abort(); } catch (ObjectDisposedException) { }
+            return false;
+        }
+        finally { if (acquired) gate.Release(); }
     }
 
-    internal async Task BroadcastExceptAsync(
-        string gameId,
-        WebSocket excludedSocket,
-        string operation,
-        object message,
-        CancellationToken cancellationToken)
+    internal Task BroadcastAsync(string gameId, string operation, object message, CancellationToken cancellationToken) =>
+        BroadcastExceptAsync(gameId, null!, operation, message, cancellationToken);
+
+    internal async Task BroadcastExceptAsync(string gameId, WebSocket excludedSocket,
+        string operation, object message, CancellationToken cancellationToken)
     {
         var payload = JsonSerializer.Serialize(message, SerializerOptions);
         var bytes = Encoding.UTF8.GetBytes(payload);
-        var segment = new ArraySegment<byte>(bytes);
-        var recipientCount = 0;
-
-        foreach (var recipientSocket in ConnectionManager.GetSockets(gameId))
-        {
-            if (ReferenceEquals(recipientSocket, excludedSocket) || recipientSocket.State != WebSocketState.Open)
-            {
-                continue;
-            }
-
-            await recipientSocket.SendAsync(segment, WebSocketMessageType.Text, true, cancellationToken);
-            recipientCount++;
-        }
-
-        LogOutbound("broadcast-except", gameId, operation, recipientCount, payload);
+        var sent = await Task.WhenAll(ConnectionManager.GetSockets(gameId)
+            .Where(socket => !ReferenceEquals(socket, excludedSocket))
+            .Select(socket => TrySendAsync(socket, bytes)));
+        LogOutbound("broadcast-except", gameId, operation, sent.Count(ok => ok), payload);
     }
 
-    internal async Task SendToClientAsync(
-        WebSocket socket,
-        string operation,
-        string gameId,
-        object message,
-        CancellationToken cancellationToken)
+    internal async Task SendToClientAsync(WebSocket socket, string operation, string gameId,
+        object message, CancellationToken cancellationToken)
     {
-        if (socket.State != WebSocketState.Open)
-        {
-            return;
-        }
-
         var payload = JsonSerializer.Serialize(message, SerializerOptions);
-        var bytes = Encoding.UTF8.GetBytes(payload);
-        await socket.SendAsync(new ArraySegment<byte>(bytes), WebSocketMessageType.Text, true, cancellationToken);
-        LogOutbound("direct", gameId, operation, 1, payload);
+        var sent = await TrySendAsync(socket, Encoding.UTF8.GetBytes(payload));
+        LogOutbound("direct", gameId, operation, sent ? 1 : 0, payload);
     }
 
     internal Task SendOperationErrorAsync(

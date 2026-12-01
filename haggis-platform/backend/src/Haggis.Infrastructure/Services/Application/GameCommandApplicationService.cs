@@ -38,6 +38,7 @@ public sealed class GameCommandApplicationService : IGameCommandApplicationServi
                 State: applyResult.State,
                 CreatedAt: DateTimeOffset.UtcNow,
                 CurrentPlayerId: TryExtractCurrentPlayerId(applyResult.State),
+                IsReplay: applyResult.IsReplay,
                 MessageKind: "response");
             LogCommandResult(effectiveMessage, response);
             return response;

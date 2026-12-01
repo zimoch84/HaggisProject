@@ -21,10 +21,12 @@ class GameController extends ChangeNotifier {
     required this.serverBaseUrl,
     required this.playerId,
     required this.room,
+    this.remoteClientFactory,
     this.singlePlayer = false,
     this.singlePlayerAiPlayers = const <SinglePlayerAiConfig>[],
   });
 
+  final RemoteGameWebSocketClient Function()? remoteClientFactory;
   final String serverBaseUrl;
   final String playerId;
   final LobbyRoom room;
@@ -248,14 +250,16 @@ class GameController extends ChangeNotifier {
       'GameCtrl',
       'Connecting to game room ${room.gameId} via $serverBaseUrl as $playerId.',
     );
-    _client = RemoteGameWebSocketClient(
-      serverBaseUrl: serverBaseUrl,
-      gameId: room.gameId,
-    );
-    await _client!.connect();
+    _client =
+        remoteClientFactory?.call() ??
+        RemoteGameWebSocketClient(
+          serverBaseUrl: serverBaseUrl,
+          gameId: room.gameId,
+        );
     _subscription = _client!.messages.listen(
       _onMessage,
       onError: (Object error, StackTrace _) {
+        _commandInFlight = false;
         _status = 'Game socket error: $error';
         AppLogger.error('GameCtrl', 'Game subscription error.', error);
         notifyListeners();
@@ -266,6 +270,7 @@ class GameController extends ChangeNotifier {
         notifyListeners();
       },
     );
+    await _client!.connect();
     joinGame();
     requestSnapshot();
   }
@@ -586,6 +591,9 @@ class GameController extends ChangeNotifier {
     }
 
     if (type == 'GameSnapshot') {
+      final state = json['state'] as Map<String, dynamic>?;
+      if ((state?['version'] as num? ?? -1) < (_snapshot?.version ?? -1))
+        return;
       _commandInFlight = false;
       _pendingCommandMessages.clear();
       _cancelAppliedMovesReplay();
@@ -631,7 +639,15 @@ class GameController extends ChangeNotifier {
     final previousSnapshot = _snapshot;
     final stateJson =
         json['state'] as Map<String, dynamic>? ?? <String, dynamic>{};
-    _snapshot = GameSnapshot.fromJson(stateJson);
+    final nextSnapshot = GameSnapshot.fromJson(stateJson);
+    if (previousSnapshot != null &&
+        nextSnapshot.version < previousSnapshot.version)
+      return;
+    if (type == 'CommandApplied' &&
+        previousSnapshot != null &&
+        nextSnapshot.version == previousSnapshot.version)
+      return;
+    _snapshot = nextSnapshot;
     final collectingTrick = type == 'CommandApplied'
         ? _buildCollectingTrickForTransition(previousSnapshot, _snapshot)
         : null;

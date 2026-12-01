@@ -10,4 +10,5 @@ public sealed record GameEventMessage(
     DateTimeOffset CreatedAt,
     GameChatMessage? Chat = null,
     string? CurrentPlayerId = null,
-    string MessageKind = "response");
+    string MessageKind = "response",
+    [property: System.Text.Json.Serialization.JsonIgnore] bool IsReplay = false);

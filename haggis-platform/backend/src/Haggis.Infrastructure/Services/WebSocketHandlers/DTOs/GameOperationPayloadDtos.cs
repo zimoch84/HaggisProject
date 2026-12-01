@@ -58,6 +58,7 @@ internal sealed class GameWebSocketCommandEnvelopePayloadDto
 
 internal sealed class GameWebSocketCommandDto
 {
+    public string? CommandId { get; init; }
     [JsonRequired]
     public string Type { get; init; } = string.Empty;
     [JsonRequired]
